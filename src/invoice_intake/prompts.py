@@ -16,6 +16,27 @@ TYPES = """- "invoice": a supplier's bill asking for payment (tax invoice, VAT i
 - "other": anything else (letters, menus, delivery schedules, newsletters, quotes, order confirmations)"""
 
 
+CZECH_CLASSIFY = """
+Czech labels: faktura = invoice; účtenka/pokladní doklad = receipt;
+dobropis/opravný daňový doklad = credit_note; výpis/saldo = statement;
+nabídka/objednávka/dodací list are not invoices. Classify the document, not its filename.
+"""
+CZECH_EXTRACT = """
+
+CZECH DOCUMENTS:
+- DODAVATEL / vystavil = supplier; ODBĚRATEL / zákazník = customer. Keep their roles separate.
+- supplier_ico and customer_ico: each party's IČO, text with leading zeros preserved; null if not printed.
+- variable_symbol: explicitly printed Variabilní symbol / VS; never a bank account or invoice number inferred by equality.
+- Dates like 29. 04. 2025 are day-month-year. Return ISO internally; the export displays DD-MM-YYYY.
+- Kč = CZK. 1 234,56 = numeric 1234.56. Read the total actually printed on the document.
+- If 'Neplátce DPH' is printed, supplier_vat_number is null; vat_total may be 0, and line net amounts equal line totals.
+- Supplier bank_account_number: preserve the complete printed Czech account including /bank code.
+- A note saying which software generated a PDF is not the supplier.
+- Preserve the original language in names, addresses and descriptions.
+- Do not infer missing data merely to make arithmetic checks pass.
+"""
+
+
 def classify_system() -> str:
     return f"""You sort incoming finance documents for a bookkeeping firm.
 
@@ -24,7 +45,7 @@ def classify_system() -> str:
 Return one JSON object with keys:
 - document_type: one of
 {TYPES}
-- reason: one short plain sentence"""
+- reason: one short plain sentence""" + CZECH_CLASSIFY
 
 
 def extract_system() -> str:
@@ -44,7 +65,7 @@ Return one JSON object with these keys (null when not shown on the document):
 - net_total, vat_total, gross_total: numbers without currency symbols or thousands separators; positive numbers even on credit notes
 - vat_rates: list of VAT rates in percent that appear (e.g. [20])
 - bank_sort_code, bank_account_number, bank_iban: the supplier's payment details exactly as printed
-- line_items: list of {{description, quantity, unit_price, net_amount, vat_rate}} for each line; amounts excluding VAT"""
+- line_items: list of {{description, quantity, unit_price, net_amount, vat_rate}} for each line; amounts excluding VAT""" + CZECH_EXTRACT
 
 
 def statement_system() -> str:

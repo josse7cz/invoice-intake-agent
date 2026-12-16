@@ -203,7 +203,7 @@ def build_doc_graph(deps: Deps):
             g = checks.ground(ex, text)
             flags += checks.grounding_flags(g, ex)
             flags += checks.required(dtype, ex)
-            flags += getattr(checks, "farmcloud_extra", lambda *_: [])(dtype, ex, text)
+            flags += checks.farmcloud_extra(dtype, ex, text)
             flags += checks.arithmetic(ex)
             flags += checks.dates(ex, deps.today())
             flags += checks.currency(ex, deps.iso_codes)

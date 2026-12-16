@@ -33,9 +33,25 @@ from .schema import BILL_TYPES, Extraction, slug
 RATE_PER_MIN = 30
 LOOPBACK = {"127.0.0.1", "::1", "localhost", "testclient"}
 EDITABLE = ("supplier_name", "supplier_vat_number", "document_number", "issue_date", "due_date", "currency",
-            "net_total", "vat_total", "gross_total")
+            "net_total", "vat_total", "gross_total", "supplier_ico", "customer_ico", "variable_symbol",
+            "customer_name")
+FIELD_LABELS = {
+    "supplier_name": "Dodavatel", "customer_name": "Odběratel", "supplier_vat_number": "DIČ dodavatele",
+    "supplier_ico": "IČO dodavatele", "customer_ico": "IČO odběratele", "document_number": "Číslo dokladu",
+    "variable_symbol": "Variabilní symbol", "issue_date": "Datum vystavení", "due_date": "Datum splatnosti",
+    "currency": "Měna", "net_total": "Bez DPH", "vat_total": "DPH", "gross_total": "Celkem",
+}
 NUMERIC = ("net_total", "vat_total", "gross_total")
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+TEMPLATES.env.globals["field_labels"] = FIELD_LABELS
+
+
+def czdate(value):
+    d = parse_date(value)
+    return d.strftime("%d-%m-%Y") if d else (value or "")
+
+
+TEMPLATES.env.filters["czdate"] = czdate
 
 
 def _clean(value: str, field: str):

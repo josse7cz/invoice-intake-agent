@@ -82,7 +82,8 @@ def test_grounding_flags_values_not_in_text():
 def test_grounding_allows_computed_totals_and_line_amounts():
     text = invoice_text("k").replace("Net total 1,250.00\n", "")  # net only printed in the line
     g = checks.ground(X(), T(text.replace("Strong white flour 16kg 50 25.00 20% 1,250.00", "Strong white flour 16kg 50 25.00 20%")))
-    assert g["net_total"] == "computed"
+    # Czech profile: a total is never accepted just because two other AI numbers add up.
+    assert g["net_total"] == "not_found"
     assert g["line[0].net_amount"] == "computed"
 
 
@@ -156,7 +157,7 @@ def test_currency_checks():
     assert checks.currency(X(), ISO) == []
     assert names(checks.currency(X(currency="XYZ1"), ISO)) == ["currency_invalid"]
     assert names(checks.currency(X(currency="UKP"), ISO)) == ["currency_invalid"]
-    assert names(checks.currency(X(currency="eur"), ISO)) == ["foreign_currency"]
+    assert checks.currency(X(currency="eur"), ISO) == []  # foreign currency is not flagged for Czech documents
 
 
 @pytest.mark.parametrize("v,ok", [("GB 123 4567 81", True), ("123456781", True), ("gb123456781", True),
@@ -164,17 +165,32 @@ def test_currency_checks():
                                   ("GB 123 4567 8X", False)])
 def test_vat_number_format(v, ok):
     assert rules.vat_number_format_ok(v) is ok
-    assert (checks.vat_number(X(supplier_vat_number=v)) == []) is ok
+
+
+def test_czech_identifier_formats():
+    assert checks.vat_number(X(supplier_ico="00012345", customer_ico="21069590", variable_symbol="2026001")) == []
+    assert names(checks.vat_number(X(supplier_ico="1234567", variable_symbol="FV-1"))) == \
+        ["identifier_format", "identifier_format"]
+
+
+def test_czech_amounts_and_dates():
+    assert parse_amount_token("5\u00a0250,00") == Decimal("5250.00")
+    assert Decimal("5250.00") in numbers_in("Celkem k úhradě 5 250,00 Kč")
+    assert dt.date(2025, 4, 29) in dates_in("Datum vystavení: 29. 04. 2025")
 
 
 # ------------------------------------------------------------------ VAT invoice completeness
 
+def test_uk_vat_completeness_is_not_applied_to_czech_documents():
+    assert checks.vat_completeness("invoice", X(supplier_vat_number=None, customer_name=None)) == []
+
+
 def test_full_invoice_complete():
-    assert checks.vat_completeness("invoice", X()) == []
+    assert checks.uk_vat_completeness("invoice", X()) == []
 
 
 def test_full_invoice_missing_vat_number_and_customer():
-    f = checks.vat_completeness("invoice", X(supplier_vat_number=None, customer_name=None))
+    f = checks.uk_vat_completeness("invoice", X(supplier_vat_number=None, customer_name=None))
     assert names(f) == ["vat_invoice_incomplete"]
     assert "VAT registration number" in f[0]["reason"] and "customer's name" in f[0]["reason"]
 
@@ -182,19 +198,19 @@ def test_full_invoice_missing_vat_number_and_customer():
 def test_simplified_threshold_is_250_including_vat():
     small = dict(net_total=208.33, vat_total=41.67, gross_total=250.0, customer_name=None, document_number=None,
                  line_items=[{"description": "Trays", "quantity": None, "unit_price": None, "net_amount": None}])
-    assert checks.vat_completeness("receipt", X(**small)) == []  # simplified: no customer, no number needed
+    assert checks.uk_vat_completeness("receipt", X(**small)) == []  # simplified: no customer, no number needed
     over = {**small, "net_total": 208.34, "vat_total": 41.67, "gross_total": 250.01}
-    assert names(checks.vat_completeness("receipt", X(**over))) == ["vat_invoice_incomplete"]
+    assert names(checks.uk_vat_completeness("receipt", X(**over))) == ["vat_invoice_incomplete"]
 
 
 def test_no_vat_charged_means_no_vat_invoice_check():
-    assert checks.vat_completeness("invoice", X(vat_total=0.0, supplier_vat_number=None)) == []
+    assert checks.uk_vat_completeness("invoice", X(vat_total=0.0, supplier_vat_number=None)) == []
 
 
 def test_credit_note_needs_original_invoice_number():
-    f = checks.vat_completeness("credit_note", X(original_invoice_number=None))
+    f = checks.uk_vat_completeness("credit_note", X(original_invoice_number=None))
     assert "original VAT invoice" in f[0]["reason"]
-    assert checks.vat_completeness("credit_note", X(original_invoice_number="BFM-0999")) == []
+    assert checks.uk_vat_completeness("credit_note", X(original_invoice_number="BFM-0999")) == []
 
 
 def test_required_fields():

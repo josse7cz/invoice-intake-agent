@@ -167,7 +167,7 @@ async def test_review_ui_list_detail_and_approve(app_client, env):
         assert listing.status_code == 200 and "01.png" in listing.text and "02.png" in listing.text
         assert c.get("/review/b1-002").status_code == 200 and c.get("/review/b1-003").status_code == 200
         page = c.get("/review/b1-001").text
-        assert "Value not found in the document" in page and "00004217" not in page
+        assert "Hodnota nenalezena v dokumentu" in page and "00004217" not in page
         token = re.search(r'name="token" value="([^"]+)"', page).group(1)
         assert c.get("/review/b1-001/page/1.png").headers["content-type"] == "image/png"
         assert c.post("/review/b1-001", data={"action": "approve", "token": "wrong"}).status_code == 403

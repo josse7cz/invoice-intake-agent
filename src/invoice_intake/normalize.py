@@ -29,7 +29,11 @@ def money(x) -> Decimal | None:
 
 
 def parse_amount_token(tok: str) -> Decimal | None:
-    """'1,234.50', '1.234,50', '1 234.50', '(12.00)', '-12.00', '12' -> Decimal (sign dropped)."""
+    """'1,234.50', '1.234,50', '1 234.50', '5 250,00', '(12.00)', '-12.00', '12' -> Decimal (sign dropped)."""
+    # Czech amounts such as 5 250,00, including nonbreaking and narrow nonbreaking spaces.
+    tok = tok.replace("\u00a0", " ").replace("\u202f", " ").strip()
+    if re.fullmatch(r"\d{1,3}(?: \d{3})+,\d{1,2}", tok):
+        tok = tok.replace(" ", "").replace(",", ".")
     t = tok.strip().strip("()").replace(" ", " ")
     t = re.sub(r"^[^\d-]+|[^\d]+$", "", t).lstrip("-")
     if not t:
@@ -46,7 +50,10 @@ def parse_amount_token(tok: str) -> Decimal | None:
         return None
 
 
-_NUM_RE = re.compile(r"\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d{1,3}(?: \d{3})+(?:\.\d{1,2})?|\d+(?:[.,]\d{1,2})?(?!\d)")
+_NUM_RE = re.compile(
+    r"\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d{1,2})?"
+    r"|\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?"
+    r"|\d+(?:[.,]\d{1,2})?(?!\d)")
 
 
 def numbers_in(text: str) -> set[Decimal]:
@@ -75,7 +82,8 @@ def parse_date(s: str | None) -> dt.date | None:
     return min(found) if len(found) == 1 else None
 
 
-_D_NUM = re.compile(r"\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})\b")
+# Day-first dates, including Czech spacing such as 29. 04. 2025.
+_D_NUM = re.compile(r"\b(\d{1,2})\s*[/.-]\s*(\d{1,2})\s*[/.-]\s*(\d{2,4})\b")
 _D_ISO = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
 _D_TXT = re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)?[ -]([A-Za-z]{3,9})\.?,?[ -](\d{4})\b")
 _D_US_TXT = re.compile(r"\b([A-Za-z]{3,9})\.? (\d{1,2})(?:st|nd|rd|th)?,? (\d{4})\b")

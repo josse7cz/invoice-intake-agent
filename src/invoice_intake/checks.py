@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+import unicodedata
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_HALF_UP
 
@@ -38,11 +39,24 @@ FLAG_TITLES = {
     "account_code_invalid": "Account code not in chart of accounts",
     "extraction_failed": "Extraction failed",
 }
+# Czech review titles shown in the Farmcloud UI.
+FLAG_TITLES.update({
+    "grounding": "Hodnota nenalezena v dokumentu", "missing_field": "Chybí povinný údaj pro přehled",
+    "arithmetic_total": "Nesouhlasí celková částka", "arithmetic_lines": "Nesouhlasí součet položek",
+    "arithmetic_line_item": "Nesouhlasí množství a cena", "duplicate": "Možná duplicita",
+    "identifier_format": "Zkontrolovat identifikátor", "lines_missing": "Chybí položky",
+    "not_a_bill": "Dokument není faktura nebo účtenka", "extraction_failed": "Vytěžení selhalo",
+    "low_ocr_confidence": "Nejisté OCR", "foreign_currency": "Cizí měna",
+    "printed_field_missing": "Chybí údaj s popiskem v dokumentu",
+    "vat_status_conflict": "Rozpor v údajích o DPH",
+    "net_lines_conflict": "Nesouhlasí položky a základ daně",
+})
 REQUIRED_FIELDS = ("supplier_name", "document_number", "issue_date", "gross_total", "currency")
 STRING_FIELDS = ("supplier_name", "supplier_address", "supplier_vat_number", "customer_name", "document_number",
-                 "original_invoice_number", "bank_sort_code", "bank_account_number", "bank_iban")
+                 "original_invoice_number", "bank_sort_code", "bank_account_number", "bank_iban",
+                 "supplier_ico", "customer_ico", "variable_symbol")
 AMOUNT_FIELDS = ("net_total", "vat_total", "gross_total")
-CURRENCY_SYMBOLS = {"GBP": "£", "EUR": "€", "USD": "$"}
+CURRENCY_SYMBOLS = {"GBP": "£", "EUR": "€", "USD": "$", "CZK": "Kč"}
 BANK_CHANGE_REASON = ("bank details on the document differ from the supplier record: possible invoice fraud: "
                       "confirm by phone using a number you already have")
 
@@ -78,7 +92,7 @@ def _amount_grounded(value, text: DocText) -> bool:
     return m is not None and abs(m) in text.numbers
 
 
-def ground(ex: Extraction, text: DocText) -> dict[str, str]:
+def _ground_values(ex: Extraction, text: DocText) -> dict[str, str]:
     """Per extracted value: ok | computed | not_found (absent values are not listed).
 
     A value is grounded if it appears in the document text after normalising whitespace, thousands
@@ -130,6 +144,33 @@ def ground(ex: Extraction, text: DocText) -> dict[str, str]:
             g[p + "unit_price"] = "ok" if u_ok else ("computed" if consistent and n_ok else "not_found")
         if li.net_amount is not None:
             g[p + "net_amount"] = "ok" if n_ok else ("computed" if consistent and u_ok else "not_found")
+    return g
+
+
+def _folded(text: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).lower()
+
+
+def _nonpayer(text: str) -> bool:
+    return bool(re.search(r"\bneplatce\s+(?:dane\s+z\s+pridane\s+hodnoty|dph)\b", _folded(text)))
+
+
+def ground(ex: Extraction, text: DocText) -> dict[str, str]:
+    """Grounding with the Czech profile rules.
+
+    A made-up total must not pass just because two other AI numbers add up, so totals are never
+    "computed". A zero tax is supported by an explicit nonpayer note plus consistent no-tax totals.
+    Values are not changed here.
+    """
+    g = _ground_values(ex, text)
+    for key in AMOUNT_FIELDS:
+        value = getattr(ex, key)
+        if value is not None:
+            g[key] = "ok" if _amount_grounded(value, text) else "not_found"
+    if (_nonpayer(text.raw) and ex.vat_total == 0 and ex.supplier_vat_number is None
+            and not ex.vat_rates and all(li.vat_rate is None for li in ex.line_items)
+            and ex.net_total is not None and ex.net_total == ex.gross_total):
+        g["vat_total"] = "computed"
     return g
 
 
@@ -190,22 +231,21 @@ def dates(ex: Extraction, today: dt.date) -> list[dict]:
 
 
 def currency(ex: Extraction, iso_codes: set[str]) -> list[dict]:
-    if not ex.currency:
-        return []
-    code = ex.currency.strip().upper()
-    if code not in iso_codes:
-        return [flag("currency_invalid", f"{ex.currency!r} is not an ISO 4217 code")]
-    if code != "GBP":
-        return [flag("foreign_currency", f"{code} document: check the exchange rate and VAT treatment before "
-                                         "export (policy of this tool, not a tax rule)")]
+    if ex.currency and ex.currency.strip().upper() not in iso_codes:
+        return [flag("currency_invalid", "Neznámý kód měny: " + ex.currency)]
     return []
 
 
 def vat_number(ex: Extraction) -> list[dict]:
-    if ex.supplier_vat_number and not rules.vat_number_format_ok(ex.supplier_vat_number):
-        return [flag("vat_number_format", f"{ex.supplier_vat_number!r} is not 9 digits with an optional GB prefix "
-                                          "(HMRC format; the check digits are not tested)")]
-    return []
+    """Czech identifier formats: IČO has eight digits, the variable symbol one to ten digits."""
+    flags = []
+    for key in ("supplier_ico", "customer_ico"):
+        val = getattr(ex, key)
+        if val and not re.fullmatch(r"\d{8}", val):
+            flags.append(flag("identifier_format", f"{key}: očekáváme osm číslic, zachovat úvodní nuly"))
+    if ex.variable_symbol and not re.fullmatch(r"\d{1,10}", ex.variable_symbol):
+        flags.append(flag("identifier_format", "Variabilní symbol není 1 až 10 číslic"))
+    return flags
 
 
 def _present(ex: Extraction, key: str) -> bool:
@@ -226,6 +266,11 @@ def _present(ex: Extraction, key: str) -> bool:
 
 
 def vat_completeness(doc_type: str, ex: Extraction) -> list[dict]:
+    """British HMRC/GBP tax rules do not apply to Czech documents; see uk_vat_completeness."""
+    return []
+
+
+def uk_vat_completeness(doc_type: str, ex: Extraction) -> list[dict]:
     """Required VAT-invoice details (VAT Notice 700 / 700/21), checked only when VAT is charged."""
     vat, gross = money(ex.vat_total), money(ex.gross_total)
     if doc_type not in BILL_TYPES or vat is None or vat <= 0:
@@ -246,7 +291,37 @@ def required(doc_type: str, ex: Extraction) -> list[dict]:
     if doc_type not in BILL_TYPES:
         return []
     missing = [f for f in REQUIRED_FIELDS if not _present(ex, f)]
-    return [flag("missing_field", "missing: " + ", ".join(missing))] if missing else []
+    flags = [flag("missing_field", "missing: " + ", ".join(missing))] if missing else []
+    if not ex.line_items:
+        flags.append(flag("lines_missing", "Chybí položky pro nezávislou kontrolu součtu"))
+    return flags
+
+
+def farmcloud_extra(doc_type, ex: Extraction, text: DocText) -> list[dict]:
+    """Czech printed-label checks. Technical extraction checks, not a VAT-law compliance engine."""
+    flags = []
+    raw = _folded(text.raw)
+    ico_labels = re.findall(r"\bico\b", raw)
+    if ico_labels and not ex.supplier_ico:
+        flags.append(flag("printed_field_missing", "Dokument obsahuje popisek IČO, ale IČO dodavatele není "
+                                                   "vytěženo; ověřte jeho roli a hodnotu"))
+    if len(ico_labels) >= 2 and not ex.customer_ico:
+        flags.append(flag("printed_field_missing", "Dokument obsahuje více popisků IČO, ale IČO odběratele "
+                                                   "není vytěženo"))
+    if re.search(r"\bvariabilni\s+symbol\b|\bvs\b", raw) and not ex.variable_symbol:
+        flags.append(flag("printed_field_missing", "Na dokumentu je popisek variabilního symbolu, ale hodnota chybí"))
+    vat = money(ex.vat_total)
+    if _nonpayer(text.raw) and vat is not None and vat > 0 and not _amount_grounded(vat, text):
+        flags.append(flag("vat_status_conflict", "Dokument uvádí neplátce DPH a vytěžená kladná DPH v něm nebyla "
+                                                 "nalezena; zkontrolujte dodavatele a daň"))
+    lines = [li for li in ex.line_items if li.net_amount is not None]
+    net = money(ex.net_total)
+    if doc_type in ("invoice", "credit_note") and net is not None and lines:
+        total = sum((money(li.net_amount) for li in lines), Decimal(0))
+        if abs(total - net) > Decimal("0.01"):
+            flags.append(flag("net_lines_conflict", f"Položky označené bez DPH dávají {total}, ale základ daně je "
+                                                    f"{net}; shoda položek s celkovou částkou toto nepotvrzuje"))
+    return flags
 
 
 def ground_statement(st, text: DocText) -> dict[str, str]:
