@@ -25,7 +25,7 @@ class Strict(BaseModel):
 
 class LlmOut(BaseModel):
     """LLM output: unknown keys are ignored (they are never read), every string is capped."""
-    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
+    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True, allow_inf_nan=False)
 
 
 Str200 = Annotated[str, Field(max_length=200)]
@@ -48,6 +48,9 @@ class LineItem(LlmOut):
 
 
 class Extraction(LlmOut):
+    supplier_ico: Str200 | None = Field(default=None, description='Czech IČO of the supplier under DODAVATEL, eight digits as text, not the buyer ID')
+    customer_ico: Str200 | None = Field(default=None, description='Czech IČO of the customer under ODBĚRATEL, eight digits as text')
+    variable_symbol: Str200 | None = Field(default=None, description='Printed Variabilní symbol or VS, text of up to ten digits, not a bank account')
     supplier_name: Str200 | None = None
     supplier_address: Str400 | None = None
     supplier_vat_number: Str200 | None = None

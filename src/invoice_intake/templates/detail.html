@@ -22,13 +22,13 @@
       {% if d.doc_type in bill_types %}
         <b>Extracted fields</b> <span class="muted small">(edits are recorded before/after)</span>
         {% for f in editable %}
-          <label for="{{ f }}">{{ f.replace("_", " ") }}{% if grounding.get(f) == "not_found" %} - not found in the document{% elif grounding.get(f) == "computed" %} - computed{% endif %}</label>
-          <input type="text" id="{{ f }}" name="{{ f }}" value="{{ ex.get(f) if ex.get(f) is not none else '' }}" class="{% if grounding.get(f) == 'not_found' %}nf{% endif %}">
+          <label for="{{ f }}">{{ field_labels.get(f, f.replace("_", " ")) }}{% if grounding.get(f) == "not_found" %} - nenalezeno v textu{% elif grounding.get(f) == "computed" %} - vypočteno{% endif %}</label>
+          <input type="text" id="{{ f }}" name="{{ f }}" value="{{ (ex.get(f)|czdate) if f in ['issue_date','due_date'] else (ex.get(f) if ex.get(f) is not none else '') }}" class="{% if grounding.get(f) == 'not_found' %}nf{% endif %}">
         {% endfor %}
         <label>bank details</label>
         <div>{% if d.bank_last4 %}account ending {{ d.bank_last4 }}{% else %}<span class="muted">none shown</span>{% endif %}
           {% if rule and rule.bank_last4 %}<span class="muted small"> (supplier record: account ending {{ rule.bank_last4 }}; never changed by the agent)</span>{% endif %}</div>
-        <label for="account_code">account code {% if d.account_source %}<span class="muted">(from {{ d.account_source }})</span>{% endif %}</label>
+        <label for="account_code">Technický stav kontroly {% if d.account_source %}<span class="muted">(from {{ d.account_source }})</span>{% endif %}</label>
         <select id="account_code" name="account_code">
           <option value="">choose</option>
           {% for code, a in accounts.items() %}<option value="{{ code }}" {% if code == d.account_code %}selected{% endif %}>{{ code }} {{ a.name }}</option>{% endfor %}
@@ -47,15 +47,15 @@
       {% else %}
         <p class="muted">Not an invoice, receipt or credit note. It cannot be exported as a bill.</p>
       {% endif %}
-      <label for="reason">reason (required to reject)</label>
+      <label for="reason">Důvod (povinný pro odmítnutí)</label>
       <input type="text" id="reason" name="reason" value="{{ d.reject_reason or '' }}">
       <div class="btns">
-        {% if d.doc_type in bill_types %}<button class="primary" name="action" value="approve">Approve</button>
-        <button name="action" value="save">Save edits</button>{% endif %}
-        <button class="danger" name="action" value="reject">Reject</button>
+        {% if d.doc_type in bill_types %}<button class="primary" name="action" value="approve">Schválit</button>
+        <button name="action" value="save">Uložit opravy</button>{% endif %}
+        <button class="danger" name="action" value="reject">Odmítnout</button>
       </div>
     </form>
-    {% if edits %}<div class="card small"><b>Edit history</b>
+    {% if edits %}<div class="card small"><b>Historie změn</b>
       {% for e in edits %}<div>{{ e.ts }}: {{ e.field }} {{ e.before }} &rarr; {{ e.after }}</div>{% endfor %}</div>{% endif %}
   </div>
 </div>

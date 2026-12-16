@@ -194,7 +194,7 @@ def build_doc_graph(deps: Deps):
                                      + ". Ignored; a person must review this document"))
         if dtype == "statement":
             flags.append(checks.flag("not_a_bill", "supplier statement: used for reconciliation, never exported as a bill"))
-        elif dtype == "other" or dtype is None:
+        elif dtype == "other":
             flags.append(checks.flag("not_a_bill", "not an invoice, receipt or credit note; never exported as a bill"))
         flags += checks.low_ocr(pages)
         extra: dict[str, Any] = {}
@@ -203,6 +203,7 @@ def build_doc_graph(deps: Deps):
             g = checks.ground(ex, text)
             flags += checks.grounding_flags(g, ex)
             flags += checks.required(dtype, ex)
+            flags += getattr(checks, "farmcloud_extra", lambda *_: [])(dtype, ex, text)
             flags += checks.arithmetic(ex)
             flags += checks.dates(ex, deps.today())
             flags += checks.currency(ex, deps.iso_codes)

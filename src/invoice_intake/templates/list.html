@@ -2,11 +2,11 @@
 {% block body %}
 <form class="filters" method="get" action="/review">
   <select name="batch" onchange="this.form.submit()">
-    <option value="">all batches</option>
+    <option value="">všechny dávky</option>
     {% for b in batches %}<option value="{{ b }}" {% if b == batch %}selected{% endif %}>{{ b }}</option>{% endfor %}
   </select>
   <select name="status" onchange="this.form.submit()">
-    <option value="">all statuses</option>
+    <option value="">všechny stavy</option>
     {% for s in ["review", "auto_eligible", "approved", "rejected", "invalid"] %}
     <option value="{{ s }}" {% if s == status %}selected{% endif %}>{{ s }}</option>{% endfor %}
   </select>
@@ -14,7 +14,7 @@
   <span class="muted">{{ docs|length }} document(s)</span>
 </form>
 <table>
-  <tr><th>document</th><th>type</th><th>supplier</th><th>number</th><th>total</th><th>account</th><th>status</th><th>flags</th><th>confidence</th></tr>
+  <tr><th>Doklad</th><th>Typ</th><th>Dodavatel</th><th>Číslo</th><th>Celkem</th><th>account</th><th>Stav</th><th>Výsledky kontrol</th><th>confidence</th></tr>
   {% for d in docs %}{% set ex = d.extraction or {} %}{% set st = d.statement or {} %}
   <tr>
     <td><a href="/review/{{ d.id }}">{{ d.file_name }}</a><div class="muted small">{{ d.id }}</div></td>

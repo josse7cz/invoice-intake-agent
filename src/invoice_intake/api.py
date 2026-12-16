@@ -70,6 +70,10 @@ def apply_review(store, doc: dict, form: dict, action: str, chart, reason: str =
         raise ValueError(f"account code {code!r} is not in the chart of accounts")
     if code != doc.get("account_code"):
         changes.append(("account_code", doc.get("account_code"), code))
+    filename = getattr(store, "farmcloud_approval_filename", None)
+    approved_filename = None
+    if filename is not None and action == "approve" and doc["doc_type"] in BILL_TYPES and code:
+        approved_filename = filename(doc, ex, form)
     for f, before, after in changes:
         store.record_edit(doc["id"], f, before, after)
     upd: dict = {}
@@ -86,6 +90,8 @@ def apply_review(store, doc: dict, form: dict, action: str, chart, reason: str =
             raise ValueError("only invoices, receipts and credit notes can be approved as bills")
         if not code:
             raise ValueError("choose an account code before approving")
+        if approved_filename is not None:
+            upd["approved_filename"] = approved_filename
         upd.update({"status": "approved", "approved_by": "reviewer"})
         store.update_document(doc["id"], **upd)
         e = Extraction.model_validate(ex)
